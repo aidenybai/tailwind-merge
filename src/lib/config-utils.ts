@@ -27,6 +27,11 @@ export interface ClassDescriptor {
 // Shared for every external/non-Tailwind token: the merge loop only reads `isExternal` for these.
 const EXTERNAL_DESCRIPTOR: ClassDescriptor = { isExternal: true, classId: -1, conflictIds: [] }
 
+// Upper bound on distinct interned conflict keys before the registry, and the descriptor cache that
+// holds its ids, are reset. Sized well above the distinct (modifier, group) pairs a real app
+// produces, so the reset only fires for pathological, dynamically generated variants.
+const MAX_CONFLICT_KEYS = 16384
+
 export const createConfigUtils = (config: AnyConfig) => {
     const parseClassName = createParseClassName(config)
     const sortModifiers = createSortModifiers(config)
@@ -34,8 +39,8 @@ export const createConfigUtils = (config: AnyConfig) => {
     const { getClassGroupId, getConflictingClassGroupIds } = createClassGroupUtils(config)
 
     // Bounded the same way as the whole-string cache, so dynamic arbitrary values (`w-[123px]`)
-    // cannot grow it without limit.
-    const descriptorCache = createLruCache<string, ClassDescriptor>(config.cacheSize)
+    // cannot grow it without limit. Reassigned on a conflict-key registry reset (see below).
+    let descriptorCache = createLruCache<string, ClassDescriptor>(config.cacheSize)
 
     // Tracks which conflict keys a later class already claimed, by stamping this array (indexed by
     // interned id) with a per-merge generation counter. Starting a merge is one integer bump, with
@@ -47,9 +52,10 @@ export const createConfigUtils = (config: AnyConfig) => {
     // integers instead of hashing strings. Interning preserves string equality, so the comparison is
     // equivalent to the previous `indexOf` on string keys.
     //
-    // WARNING: this registry never evicts, and `modifierId` can be an arbitrary variant such as
-    // `data-[id=123]:`. Dynamically generated variants therefore grow this map (and the Int32Array
-    // above) without bound. See the PR description for mitigation options before shipping upstream.
+    // `modifierId` can be an arbitrary variant such as `data-[id=123]:`, so dynamically generated
+    // variants would otherwise grow this map (and the Int32Array above) without bound. `mergeClassList`
+    // caps that by resetting the registry, and the descriptor cache that holds its ids, once the id
+    // count passes MAX_CONFLICT_KEYS.
     const conflictKeyIds = new Map<string, number>()
     let nextConflictKeyId = 0
     const internConflictKey = (conflictKey: string): number => {
@@ -202,6 +208,17 @@ export const createConfigUtils = (config: AnyConfig) => {
         // splits to zero tokens and falls through: the loops below no-op and the rebuild returns ''.
         if (classCount === 1) {
             return classNames[0]!
+        }
+
+        // Keep the conflict-key registry bounded. It never evicts on its own, and arbitrary variants
+        // can make distinct keys unbounded, so reset it once it passes MAX_CONFLICT_KEYS. The reset
+        // runs here (between merges, never mid-pass) so interned ids stay consistent within a pass;
+        // the descriptor cache is recreated alongside it because its descriptors hold these ids. The
+        // monotonic generation counter means reused ids never read a stale claim from a prior merge.
+        if (nextConflictKeyId > MAX_CONFLICT_KEYS) {
+            conflictKeyIds.clear()
+            nextConflictKeyId = 0
+            descriptorCache = createLruCache<string, ClassDescriptor>(config.cacheSize)
         }
 
         if (classCount > keepFlags.length) {
