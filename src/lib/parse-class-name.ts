@@ -5,6 +5,16 @@ export const IMPORTANT_MODIFIER = '!'
 const MODIFIER_SEPARATOR = ':'
 const EMPTY_MODIFIERS: string[] = []
 
+// Character codes for the parse loop. Comparing charCodeAt(index) avoids allocating a
+// single-character string per character, which adds up on cache-missed tokens.
+const CHAR_MODIFIER_SEPARATOR = 58 // ':'
+const CHAR_POSTFIX_SEPARATOR = 47 // '/'
+const CHAR_OPEN_BRACKET = 91 // '['
+const CHAR_CLOSE_BRACKET = 93 // ']'
+const CHAR_OPEN_PAREN = 40 // '('
+const CHAR_CLOSE_PAREN = 41 // ')'
+const CHAR_IMPORTANT = 33 // '!'
+
 // Pre-allocated result object shape for consistency
 const createResultObject = (
     modifiers: string[],
@@ -40,25 +50,25 @@ export const createParseClassName = (config: AnyConfig) => {
 
         const len = className.length
         for (let index = 0; index < len; index++) {
-            const currentCharacter = className[index]!
+            const charCode = className.charCodeAt(index)
 
             if (bracketDepth === 0 && parenDepth === 0) {
-                if (currentCharacter === MODIFIER_SEPARATOR) {
+                if (charCode === CHAR_MODIFIER_SEPARATOR) {
                     modifiers.push(className.slice(modifierStart, index))
                     modifierStart = index + 1
                     continue
                 }
 
-                if (currentCharacter === '/') {
+                if (charCode === CHAR_POSTFIX_SEPARATOR) {
                     postfixModifierPosition = index
                     continue
                 }
             }
 
-            if (currentCharacter === '[') bracketDepth++
-            else if (currentCharacter === ']') bracketDepth--
-            else if (currentCharacter === '(') parenDepth++
-            else if (currentCharacter === ')') parenDepth--
+            if (charCode === CHAR_OPEN_BRACKET) bracketDepth++
+            else if (charCode === CHAR_CLOSE_BRACKET) bracketDepth--
+            else if (charCode === CHAR_OPEN_PAREN) parenDepth++
+            else if (charCode === CHAR_CLOSE_PAREN) parenDepth--
         }
 
         const baseClassNameWithImportantModifier =
@@ -68,7 +78,7 @@ export const createParseClassName = (config: AnyConfig) => {
         let baseClassName = baseClassNameWithImportantModifier
         let hasImportantModifier = false
 
-        if (baseClassNameWithImportantModifier.endsWith(IMPORTANT_MODIFIER)) {
+        if (baseClassNameWithImportantModifier.charCodeAt(baseClassName.length - 1) === CHAR_IMPORTANT) {
             baseClassName = baseClassNameWithImportantModifier.slice(0, -1)
             hasImportantModifier = true
         } else if (
@@ -76,7 +86,7 @@ export const createParseClassName = (config: AnyConfig) => {
              * In Tailwind CSS v3 the important modifier was at the start of the base class name. This is still supported for legacy reasons.
              * @see https://github.com/dcastil/tailwind-merge/issues/513#issuecomment-2614029864
              */
-            baseClassNameWithImportantModifier.startsWith(IMPORTANT_MODIFIER)
+            baseClassNameWithImportantModifier.charCodeAt(0) === CHAR_IMPORTANT
         ) {
             baseClassName = baseClassNameWithImportantModifier.slice(1)
             hasImportantModifier = true
