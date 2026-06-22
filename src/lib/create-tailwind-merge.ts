@@ -1,5 +1,4 @@
 import { createConfigUtils } from './config-utils'
-import { mergeClassList } from './merge-classlist'
 import { ClassNameValue, twJoin } from './tw-join'
 import { AnyConfig } from './types'
 
@@ -38,7 +37,7 @@ export const createTailwindMerge = (
             return cachedResult
         }
 
-        const result = mergeClassList(classList, configUtils)
+        const result = configUtils.mergeClassList(classList)
         cacheSet(classList, result)
 
         return result
