@@ -22,6 +22,13 @@ export const mergeClassList = (classList: string, configUtils: ConfigUtils) => {
     const classGroupsInConflict: string[] = []
     const classNames = classList.trim().split(SPLIT_CLASSES_REGEX)
 
+    // A single class can never conflict with itself, so it is always kept verbatim. This skips
+    // parsing, class-group lookup, and conflict tracking for the common case of a one-class string
+    // (also reached for empty/whitespace-only input, where the split yields a single empty token).
+    if (classNames.length === 1) {
+        return classNames[0]!
+    }
+
     let result = ''
 
     for (let index = classNames.length - 1; index >= 0; index -= 1) {
